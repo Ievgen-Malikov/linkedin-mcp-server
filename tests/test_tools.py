@@ -64,6 +64,8 @@ def _make_mock_extractor(result: dict) -> MagicMock:
     mock.get_my_posts = AsyncMock(return_value=result)
     mock.get_post_analytics = AsyncMock(return_value=result)
     mock.get_scheduled_posts = AsyncMock(return_value=result)
+    mock.prepare_post = AsyncMock(return_value=result)
+    mock.publish_post = AsyncMock(return_value=result)
     mock.get_company_employees = AsyncMock(return_value=result)
     mock.extract_page = AsyncMock(
         return_value=ExtractedSection(text="some text", references=[])
@@ -72,7 +74,15 @@ def _make_mock_extractor(result: dict) -> MagicMock:
     return mock
 
 
-_TOOL_MODULES = ("person", "company", "job", "messaging", "feed", "post")
+_TOOL_MODULES = (
+    "person",
+    "company",
+    "job",
+    "messaging",
+    "feed",
+    "post",
+    "post_publishing",
+)
 
 
 @pytest.fixture
@@ -305,6 +315,16 @@ _A_VALID_CALL = [
     ("post", "get_my_posts", {}),
     ("post", "get_post_analytics", {"post_url": "urn:li:activity:123456789"}),
     ("post", "get_scheduled_posts", {}),
+    ("post_publishing", "prepare_post", {"text": "Synthetic preview"}),
+    (
+        "post_publishing",
+        "publish_post",
+        {
+            "draft_id": "synthetic-id",
+            "approved_text": "Synthetic preview",
+            "confirmed": True,
+        },
+    ),
     ("person", "get_person_profile", {"linkedin_username": "alice"}),
     ("person", "search_people", {"keywords": "engineer"}),
     ("person", "connect_with_person", {"linkedin_username": "alice"}),
@@ -3289,6 +3309,12 @@ def tool_boundary() -> Iterator[_ToolBoundary]:
                 f"linkedin_mcp_server.tools.{module_name}.get_ready_extractor",
                 boundary.ready,
             )
+        # Preview lookup depends on the live extractor holding a draft.
+        patches.setattr(
+            boundary.extractor,
+            "publish_post",
+            AsyncMock(side_effect=_PageTouched("publish_post")),
+        )
         patches.setattr(Context, "report_progress", AsyncMock())
         patches.setattr(logging.getLogger("fastmcp.server.server"), "disabled", True)
         yield boundary

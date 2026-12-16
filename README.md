@@ -110,6 +110,8 @@ Use code <strong>FOUNDING20</strong> for 20% off your first year. <a href="https
 | `get_post` | Read a post's text, visible comments, and engagement counters. |
 | `get_post_analytics` | Read the private analytics page for one of your own posts. |
 | `get_scheduled_posts` | Read your scheduled-post queue through LinkedIn's English scheduling dialog. |
+| `prepare_post` | Preview a personal text post, its author and audience; expires in ten minutes. |
+| `publish_post` | Publish an approved preview (experimental); do not retry unknown outcomes. |
 | `get_session_status` | Check your saved login and browser state without opening a browser. |
 | `close_session` | Close the shared browser session without deleting your saved login. |
 | `open_login` | Docker: show the LinkedIn sign-in inside the chat, in clients that show MCP Apps. |
@@ -132,6 +134,19 @@ distinct. A missing metric means it was not shown or captured, not zero.
 scheduled post. It currently recognizes the English dialog and defaults to 3
 scrolls. Dates, times, and any time zone are returned as LinkedIn displays them;
 the server does not infer a missing zone.
+
+### Publishing posts (experimental)
+
+To publish, call `prepare_post` and show the user the exact text, personal author,
+and Anyone audience. After approval, call `publish_post` with the returned
+`draft_id`, unchanged `approved_text`, and `confirmed=true`. A preview expires
+after ten minutes and is tied to the current browser page. This experimental
+publishing path is limited to plain-text personal posts with the Anyone audience.
+Its English/French composer checks refuse unrecognized variants; compatibility
+with the live composer and actual publication have not been validated. Images,
+videos, polls, and company posts are not supported. An uncertain result must be
+inspected before taking any further action. See the [publishing notes](docs/post-publishing.md)
+for the source adaptation and live observation.
 
 <br/>
 <br/>

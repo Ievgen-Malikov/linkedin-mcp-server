@@ -50,6 +50,8 @@ TOOL_DELEGATES = {
     "get_my_posts": "get_my_posts",
     "get_post_analytics": "get_post_analytics",
     "get_scheduled_posts": "get_scheduled_posts",
+    "prepare_post": "prepare_post",
+    "publish_post": "publish_post",
     "connect_with_person": "connect_with_person",
     "get_company_employees": "get_company_employees",
     "get_company_posts": "extract_page",
@@ -103,6 +105,7 @@ async def test_constructor_export_and_dependency_use_the_same_facade(monkeypatch
     expected_state = {
         "_post_reader",
         "_post_management",
+        "_post_writer",
         "_capture",
         "_company",
         "_connection",

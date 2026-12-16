@@ -157,6 +157,14 @@
       "description": "Read the scheduled-post queue through LinkedIn's English scheduling dialog, preserving displayed dates, times, and any time zone"
     },
     {
+      "name": "prepare_post",
+      "description": "Prepare a ten-minute plain-text personal post preview with its exact text, author and Anyone audience; does not publish"
+    },
+    {
+      "name": "publish_post",
+      "description": "Experimental publishing of an unchanged preview after explicit human approval; English/French composer checks, plain-text personal posts with Anyone audience only; live composer compatibility unverified, never retry an uncertain outcome"
+    },
+    {
       "name": "get_session_status",
       "description": "Diagnose saved-session files and the serving process's browser state without opening a browser or contacting LinkedIn"
     },

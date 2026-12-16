@@ -27,6 +27,7 @@ A Model Context Protocol (MCP) server that connects AI assistants to LinkedIn. A
 - **Post Reading**: Read your own recent posts or open a post permalink, including the engagement counters and comments currently rendered; bounded reads may return only part of a discussion
 - **Post Analytics**: Read a post's private analytics page where your account has access; metrics remain as LinkedIn displays them, with missing values left unknown
 - **Scheduled Posts**: Read the scheduled-post queue through the English scheduling dialog, with dates, times, and any time zone as displayed
+- **Experimental Publishing**: Prepare a ten-minute preview and publish it once after explicit approval of the exact text, personal author, and Anyone audience; plain-text personal posts only, with English/French composer checks whose live compatibility and publication have not been validated
 - **Compact References**: Return typed per-section links alongside readable text without shipping full-page markdown
 - **Session Status**: Diagnose saved-session files and the serving process's browser state without opening a browser or contacting LinkedIn
 

@@ -687,6 +687,7 @@ def semantic_program_id(program: str) -> str:
             "if (dialog.__linkedinMcpScheduleRead !== token) return false",
             "post_schedule_cleanup",
         ),
+        ("return {blocked: false}", "post_existing_work"),
         ("collectPostBoundaries", "feed_post_boundaries"),
         ("SIDEBAR_SECTIONS", "sidebar_profiles"),
         ("showAllUrls", "sidebar_profiles"),

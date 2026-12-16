@@ -26,6 +26,7 @@ from linkedin_mcp_server.linkedin.navigation import PageNavigator
 from linkedin_mcp_server.linkedin.person import PersonReader
 from linkedin_mcp_server.linkedin.post_management import PostManagement
 from linkedin_mcp_server.linkedin.post_reader import PostReader
+from linkedin_mcp_server.linkedin.post_writer import PostWriter
 from linkedin_mcp_server.linkedin.posts import PostSearch
 from linkedin_mcp_server.linkedin.profile_page import ProfilePageReader
 from linkedin_mcp_server.linkedin.session import PageSession
@@ -54,6 +55,10 @@ class LinkedInExtractor:
         )
         person = PersonReader(session, navigator, capture, profile_page)
 
+        async def resolve_post_author() -> str:
+            profile = await person.get_my_profile(max_scrolls=0)
+            return profile["url"]
+
         self._content = content
         self._capture = capture
         self._feed = FeedReader(session, navigator, content)
@@ -71,6 +76,9 @@ class LinkedInExtractor:
         self._post_reader = PostReader(capture)
         self._post_management = PostManagement(
             session, navigator, capture, person.get_my_profile
+        )
+        self._post_writer = PostWriter(
+            session, navigator, resolve_author=resolve_post_author
         )
         self._conversations = ConversationReader(
             session, navigator, content, profile_page
@@ -266,6 +274,18 @@ class LinkedInExtractor:
     async def get_scheduled_posts(self, max_scrolls: int = 3) -> dict[str, Any]:
         """Read the authenticated user's scheduled posts without changing them."""
         return await self._post_management.get_scheduled_posts(max_scrolls=max_scrolls)
+
+    async def prepare_post(self, text: str) -> dict[str, Any]:
+        """Resolve the personal author and prepare an exact post preview."""
+        return await self._post_writer.prepare_post(text)
+
+    async def publish_post(
+        self, draft_id: str, approved_text: str, *, confirmed: bool = False
+    ) -> dict[str, Any]:
+        """Attempt one publication after exact preview approval."""
+        return await self._post_writer.publish(
+            draft_id, approved_text, confirmed=confirmed
+        )
 
     async def get_inbox(self, limit: int = 20) -> dict[str, Any]:
         """List recent conversations from the messaging inbox."""
