@@ -209,6 +209,42 @@ class TestBuildReferences:
 
         assert normalize_url(nested) == target
 
+    def test_normalize_url_unwraps_redirect_without_trailing_slash(self):
+        # LinkedIn writes this form too: uBlock Origin's linkedin.com rule
+        # matches `a[href^="https://www.linkedin.com/redir/redirect?url=http"]`.
+        href = (
+            "https://www.linkedin.com/redir/redirect"
+            "?url=https%3A%2F%2Fgatesnot.es%2Ftgn&urlhash=abc"
+        )
+
+        assert normalize_url(href) == "https://gatesnot.es/tgn"
+
+    @pytest.mark.parametrize("path", ["/safety/go/", "/safety/go"])
+    def test_normalize_url_unwraps_safety_redirect(self, path):
+        # An external posting's Apply link takes this form (job_policy.py).
+        href = f"https://www.linkedin.com{path}?url=https%3A%2F%2Fgrnh.se%2Fabc"
+
+        assert normalize_url(href) == "https://grnh.se/abc"
+
+    def test_references_keep_link_behind_safety_redirect(self):
+        assert build_references(
+            [
+                {
+                    "href": "https://www.linkedin.com/safety/go/"
+                    "?url=https%3A%2F%2Facme.example%2Fcareers",
+                    "text": "Acme careers",
+                }
+            ],
+            "about",
+        ) == [
+            {
+                "kind": "external",
+                "url": "https://acme.example/careers",
+                "text": "Acme careers",
+                "context": "top card",
+            }
+        ]
+
     def test_normalize_url_drops_redirect_chain_beyond_cap(self):
         target = "https://example.com/report"
         href = target
@@ -218,6 +254,27 @@ class TestBuildReferences:
             )
 
         assert normalize_url(href) is None
+
+    @pytest.mark.parametrize(
+        "target",
+        [
+            "https://en.wikipedia.org/wiki/What%3F",
+            "https://example.com/notes%23draft",
+            "https://example.com/docs/a%2Fb",
+            "https://example.com/My%20CV.pdf",
+        ],
+    )
+    def test_normalize_url_keeps_the_escapes_of_a_redirect_target(self, target):
+        # The url parameter carries the target encoded once, and reading the
+        # query decodes it once. Decoding again turned an escaped "?" or "#"
+        # into a delimiter and cut the path short.
+        href = (
+            "https://www.linkedin.com/redir/redirect/?url="
+            + quote(target, safe="")
+            + "&urlhash=abc"
+        )
+
+        assert normalize_url(href) == target
 
     def test_prefers_shorter_clean_label_over_merged_visible_text(self):
         references = build_references(
@@ -1040,3 +1097,63 @@ class TestClassifyLink:
         assert len(references) == 1
         assert references[0]["kind"] == "conversation"
         assert references[0]["url"] == "/messaging/thread/2-xyz/"
+
+
+@pytest.mark.parametrize("post_id", ["123456789", "987654321"])
+def test_activity_analytics_anchor_keeps_a_usable_post_permalink(post_id):
+    references = build_references(
+        [
+            {
+                "href": f"https://www.linkedin.com/analytics/post-summary/urn:li:activity:{post_id}/?trk=synthetic",
+                "text": "View analytics",
+            }
+        ],
+        "posts",
+    )
+    assert references == [
+        {
+            "kind": "feed_post",
+            "url": f"/feed/update/urn:li:activity:{post_id}/",
+            "text": "analytics",
+            "context": "company post",
+        }
+    ]
+
+
+def test_analytics_and_permalink_for_the_same_activity_deduplicate():
+    references = build_references(
+        [
+            {
+                "href": "https://www.linkedin.com/analytics/post-summary/urn:li:activity:123456789/",
+                "text": "View analytics",
+            },
+            {
+                "href": "https://www.linkedin.com/feed/update/urn:li:activity:123456789/",
+                "text": "Synthetic post title",
+            },
+        ],
+        "posts",
+    )
+    assert len(references) == 1
+    assert references[0]["url"] == "/feed/update/urn:li:activity:123456789/"
+    assert references[0]["text"] == "Synthetic post title"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/analytics/post-summary/urn:li:activity:123/x/",
+        "/analytics/post-summary/urn:li:activity:123/../urn:li:activity:456/",
+        "/analytics/post-summary/urn:li:activity:１２３/",
+        "/analytics/post-summary/urn:li:share:123/",
+        "/analytics/post-summary/urn:li:activity:123%2Fextra/",
+    ],
+)
+def test_unknown_analytics_routes_are_never_reinterpreted_as_posts(path):
+    assert (
+        build_references(
+            [{"href": f"https://www.linkedin.com{path}", "text": "View analytics"}],
+            "posts",
+        )
+        == []
+    )

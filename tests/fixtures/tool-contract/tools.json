@@ -72,7 +72,7 @@
       "destructiveHint": true,
       "openWorldHint": true
     },
-    "description": "Send a LinkedIn connection request or accept an incoming one.\n\nThe tool is annotated with destructiveHint so MCP clients will\nprompt for user confirmation before execution.",
+    "description": "Send a LinkedIn connection request or accept an incoming one.\n\nWhere the client supports elicitation, the user confirms the\ninvitation in the client before anything is sent.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -288,7 +288,7 @@
     "annotations": {
       "openWorldHint": true
     },
-    "description": "Read a specific messaging conversation.\n\nProvide either linkedin_username or thread_id to identify the conversation.\n\nWhen looked up by linkedin_username, resolution searches the messaging\ninbox for the participant's display name and click-visits every\nmatching row to capture its thread ID — LinkedIn's sidebar has no\nanchor hrefs or thread-id attributes, so this is the only available\npath. Each visit selects the row in the LinkedIn UI and may mark it\nas read. Pass thread_id directly to skip this enumeration.\n\nUsername resolution scans matching rows from a requested compose page\nfirst. Its indexable sequence ends before the first unresolved click,\nmissing matching click target, or admitted row that fails the existing\nexact display-name check. An index outside that verified prefix is\nrefused with its reason. Search is a fallback only when the inbox scan\nhas no observed matching result and no such barrier; it never\nsubstitutes a result after a stopped or gapped inbox scan. Pass a known\nthread_id to bypass username/index resolution.",
+    "description": "Read a specific messaging conversation.\n\nProvide either linkedin_username or thread_id to identify the conversation.\n\nWhen looked up by linkedin_username, resolution searches the messaging\ninbox for the participant's display name and click-visits every\nmatching row to capture its thread ID \u2014 LinkedIn's sidebar has no\nanchor hrefs or thread-id attributes, so this is the only available\npath. Each visit selects the row in the LinkedIn UI and may mark it\nas read. Pass thread_id directly to skip this enumeration.\n\nUsername resolution scans matching rows from a requested compose page\nfirst. Its indexable sequence ends before the first unresolved click,\nmissing matching click target, or admitted row that fails the existing\nexact display-name check. An index outside that verified prefix is\nrefused with its reason. Search is a fallback only when the inbox scan\nhas no observed matching result and no such barrier; it never\nsubstitutes a result after a stopped or gapped inbox scan. Pass a known\nthread_id to bypass username/index resolution.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -383,6 +383,20 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "max_scrolls": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum feed scrolls before returning what has loaded\n(1-12). Default (None) uses 12. Each scroll can wait up to\n~12 s for a new batch, so a lower value returns sooner with\nfewer posts."
+        },
         "num_posts": {
           "default": 10,
           "description": "Number of posts to fetch (1-50, default 10).\n       Posts are loaded in batches of ~5 as the page scrolls,\n       so the actual count may slightly exceed the target.",
@@ -503,6 +517,39 @@
     "_meta": {
       "fastmcp": {
         "tags": [
+          "person",
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read the authenticated user's published posts and visible counters.\n\nReturns {url, sections: {main_profile: raw_text, posts: raw_text}} through\nthe own-profile reader, with optional references and section_errors.\nThe posts section is LinkedIn's rendered activity page. max_scrolls (0\u201350) limits\nloading; the result is a sample rather than the complete post history.\nOpen individual permalinks with get_post for their visible discussion,\nor get_post_analytics for any owner-only metrics LinkedIn makes available.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_scrolls": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "get_my_posts",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Get My Posts"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
           "person"
         ]
       }
@@ -583,7 +630,7 @@
             }
           ],
           "default": null,
-          "description": "Maximum pagination attempts per section to load more content.\nOn detail sections (experience, certifications, skills, etc.) this\nis the max number of \"Show more\" button clicks. On activity/posts\nit is the max scroll-to-bottom iterations. Applies to all sections\nin this call. Default (None) uses 5 for detail sections and 10 for\nposts. Increase when a profile has many items in a section\n(e.g., 30+ certifications, max_scrolls=20). To avoid slowing down\nother sections, request heavy sections in a separate call."
+          "description": "Maximum pagination attempts per section to load more content.\nOn detail sections (experience, certifications, skills, etc.) this\nis the max number of \"Show more\" button clicks. On skills it also\ncaps the mouse-wheel rounds that load the list. On activity/posts\nit is the max scroll-to-bottom iterations. Applies to all sections\nin this call. Default (None) uses 5 for detail sections, 20 wheel\nrounds for skills and 10 for posts. Increase when a profile has\nmany items in a section (e.g., 30+ certifications,\nmax_scrolls=20). To avoid slowing down other sections, request\nheavy sections in a separate call."
         },
         "sections": {
           "anyOf": [
@@ -609,6 +656,77 @@
       "type": "object"
     },
     "title": "Get Person Profile"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read one post's text, visible comments and engagement counters.\n\npost_url accepts a LinkedIn /feed/update/ or /posts/ permalink, including\na relative reference returned by this server, or a complete activity,\nshare or ugcPost URN. max_scrolls bounds page scrolling (0\u201350).\n\nReturns {url, sections: {post: raw_text}} with optional references and\nsection_errors. Parse reactions, comments and repost counts only when\nthe page displays them; a missing count is not zero. Collapsed replies,\nreaction lists and truncated text are not expanded. A bounded read is\nnot a complete comment export. No likes, replies or reposts are sent.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_scrolls": {
+          "default": 3,
+          "maximum": 50,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "post_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "post_url"
+      ],
+      "type": "object"
+    },
+    "name": "get_post",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Get Post"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "analytics",
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read the analytics page LinkedIn exposes for a post you own.\n\nAccepts an activity permalink or complete urn:li:activity:<id>. Returns raw\nanalytics text, which may include impressions, reach and engagement.\nAvailability depends on the account, post and current LinkedIn page.\nMissing or restricted metrics are not zero. This tool provides no\nuniversal ranking score and does not compare posts automatically.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "post_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "post_url"
+      ],
+      "type": "object"
+    },
+    "name": "get_post_analytics",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Get Post Analytics"
   },
   {
     "_meta": {
@@ -653,6 +771,38 @@
       "type": "object"
     },
     "title": "Get Saved Jobs"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read the authenticated user's scheduled posts without changing them.\n\nmax_scrolls (0\u201320) bounds loading of the rendered schedule. The response\nretains LinkedIn's displayed post text, dates and times; it does not\nassume a timezone the page does not state. An unavailable schedule is\nreported as an error, not as evidence that no posts are scheduled.\nThe current workflow supports the English composer only.\nThis tool does not edit, delete, reschedule or publish a scheduled post.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_scrolls": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "get_scheduled_posts",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Get Scheduled Posts"
   },
   {
     "_meta": {
@@ -711,6 +861,80 @@
       "type": "object"
     },
     "title": "Get Sidebar Profiles"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Prepare a 10-minute plain-text personal post preview; does not publish.\n\nPresent the exact text, author and Anyone audience to the user. Only\ncall publish_post after the user explicitly approves that preview.\nImages, videos, polls, company posts and other audiences are unsupported.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "prepare_post",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Prepare Post"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "post"
+        ]
+      }
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Publish once ONLY after explicit human approval of the exact preview.\n\nconfirmed defaults to false. Changed/expired/attempted previews are\nrefused. Never retry an outcome_unknown; inspect LinkedIn manually.\nOnly observed post-permalink navigation confirms publication. Composer\nvariants not supported by this version fail closed. No private API used.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_text": {
+          "type": "string"
+        },
+        "confirmed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "draft_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id",
+        "approved_text"
+      ],
+      "type": "object"
+    },
+    "name": "publish_post",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "Publish Post"
   },
   {
     "_meta": {
@@ -843,7 +1067,7 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Search for jobs on LinkedIn.\n\nReturns job_ids that can be passed to get_job_details for full info.\n\nLinkedIn is moving accounts to a redesigned job search, which keeps\nonly the keywords, date_posted and paging. It drops the filters\nmarked \"Classic search only\" and reports them in section_errors as\nfilters_dropped. When it drops the location or work type, search again\nwith them in the keywords (\"remote python developer in Lyon\") and keep\ndoing so; words such as \"senior\" or \"internship\" there narrow the\nresults too. Quotes do not make a phrase exact on that search.",
+    "description": "Search for jobs on LinkedIn.\n\nReturns job_ids that can be passed to get_job_details for full info.\n\nLinkedIn is moving accounts to a redesigned job search, which keeps\nonly the keywords, date_posted, easy_apply and paging. It drops the\nfilters marked \"Classic search only\" and reports them in section_errors\nas filters_dropped. When it drops the location or work type, search\nagain with them in the keywords (\"remote python developer in Lyon\") and\nkeep doing so; words such as \"senior\" or \"internship\" there narrow the\nresults too. Quotes do not make a phrase exact on that search.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -861,7 +1085,7 @@
         },
         "easy_apply": {
           "default": false,
-          "description": "Only show Easy Apply jobs (default false). Classic search only.",
+          "description": "Only show Easy Apply jobs (default false).",
           "type": "boolean"
         },
         "experience_level": {
@@ -923,6 +1147,12 @@
           "default": null,
           "description": "Sort results (date, relevance). Classic search only."
         },
+        "start": {
+          "default": 0,
+          "description": "Result offset to begin at (default 0). Pass a previous\ncall's pagination.next_offset, with the same search\narguments, to continue where it stopped. Results can shift\nbetween calls, so a continuation may repeat a job id.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "work_type": {
           "anyOf": [
             {
@@ -965,6 +1195,18 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "connection_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional profile id (e.g. \"ACoAAB...\") limiting\nresults to that member's connections. Combine with\nnetwork=[\"F\"] to list the mutual connections you share with\nthem; keywords may be \"\". Take the id from get_person_profile's\n\"profile_urn\"; a vanity name is refused, because LinkedIn\nignores it and returns unfiltered results. LinkedIn also\ndrops the filter, without saying so, when the member is\n3rd-degree or beyond (you share no connections): the result\nis then your unfiltered network, not an empty list."
+        },
         "current_company": {
           "anyOf": [
             {
@@ -1072,6 +1314,18 @@
           "maximum": 10,
           "minimum": 1,
           "type": "integer"
+        },
+        "sort_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional ``date`` for Latest,\n``relevance`` for Top match. Omit or leave blank to keep\nLinkedIn's default ordering."
         }
       },
       "required": [

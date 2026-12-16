@@ -189,6 +189,10 @@ class ScriptedLocator:
     async def inner_text(self) -> str:
         return str(await self._operation("inner_text"))
 
+    async def get_attribute(self, name: str) -> str | None:
+        value = await self._operation("get_attribute", attribute=name)
+        return None if value is None else str(value)
+
     async def wait_for(
         self, *, state: str = "visible", timeout: int | None = None
     ) -> None:
@@ -676,6 +680,14 @@ def semantic_program_id(program: str) -> str:
         ("performance.timeOrigin", "document_origin"),
         ("element.ownerDocument.location.href", "owner_document_address"),
         ("MAX_HEADING_CONTAINERS", "root_content"),
+        ("wheelLoadMain", "wheel_load_text_length"),
+        ("reason: 'existing_dialog'", "post_schedule_preflight"),
+        ("dialog.__linkedinMcpScheduleRead = token", "post_schedule_ui"),
+        (
+            "if (dialog.__linkedinMcpScheduleRead !== token) return false",
+            "post_schedule_cleanup",
+        ),
+        ("return {blocked: false}", "post_existing_work"),
         ("collectPostBoundaries", "feed_post_boundaries"),
         ("SIDEBAR_SECTIONS", "sidebar_profiles"),
         ("showAllUrls", "sidebar_profiles"),
@@ -707,6 +719,7 @@ def semantic_program_id(program: str) -> str:
         ("const heading = document.querySelector('main h1')", "profile_display_name"),
         ("main li label[aria-label]", "conversation_thread_refs"),
         ("isScrollable", "scroll_main_region"),
+        ("resolvedOptions().timeZone", "page_time_zone"),
         ("jobs-search-pagination__page-state", "job_total_pages"),
         ("artdeco-pagination__pages", "saved_job_total_pages"),
         ("document.body?.innerText", "body_marker"),

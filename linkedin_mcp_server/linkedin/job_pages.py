@@ -37,7 +37,7 @@ from linkedin_mcp_server.linkedin.contracts import (
     RATE_LIMITED_SECTION_TEXT,
     ExtractedSection,
 )
-from linkedin_mcp_server.linkedin.identifiers import job_view_url
+from linkedin_mcp_server.linkedin.identifiers import job_id_from_path, job_view_url
 from linkedin_mcp_server.linkedin.job_policy import (
     EASY_APPLY_DRAFT_LEFT,
     SAFETY_REDIRECT_PATH,
@@ -48,7 +48,7 @@ from linkedin_mcp_server.linkedin.job_policy import (
     route,
     same_job_search,
 )
-from linkedin_mcp_server.linkedin.link_metadata import JOB_PATH_RE, build_references
+from linkedin_mcp_server.linkedin.link_metadata import build_references
 from linkedin_mcp_server.linkedin.navigation import PageNavigator
 from linkedin_mcp_server.linkedin.session import PageSession
 from linkedin_mcp_server.linkedin.text import (
@@ -774,11 +774,12 @@ class JobPageReader:
     async def _close_easy_apply(self, *, opening: bool = False) -> bool:
         """Discard the dialog however the walk ended; True once it is gone.
 
-        Shielded from AnyIO as well as from asyncio, for the reason
-        `_let_the_scroll_land` is: a tool timeout cancels the task again on
-        every pass of the event loop, and would end the discard at its first
-        await with the dialog still open on the shared page and a draft that
-        LinkedIn resumes the next time Easy Apply is opened. Bounded by
+        The discard runs as a task of its own, so a cancel cannot end it with
+        the dialog still open on the shared page and a draft that LinkedIn
+        resumes the next time Easy Apply is opened. This call waits for it. A
+        tool timeout is an AnyIO deadline, which cancels the task again on
+        every pass of the event loop; the AnyIO shield keeps that from turning
+        the wait into a busy loop for as long as the discard takes. Bounded by
         `_EASY_APPLY_CLOSE_GRACE`, so a page that never answers cannot hold
         the page lock. A cancel that arrives meanwhile is raised once the
         discard has ended.
@@ -1367,8 +1368,7 @@ class JobPageReader:
         await self._navigator._navigate_to_page(url)
         await self._session.check_rate_limit()
         page = self._session.page
-        landed = JOB_PATH_RE.match(route(page.url)[1])
-        if landed is None or landed.group(1) != job_id:
+        if job_id_from_path(route(page.url)[1]) != job_id:
             await self._navigator._raise_if_auth_barrier(page.url)
             raise LinkedInOperationError(
                 f"The navigation to job {job_id}'s posting ended on {page.url}"

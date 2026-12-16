@@ -24,6 +24,8 @@ from linkedin_mcp_server.linkedin import job_pages as job_pages_module
 from linkedin_mcp_server.linkedin import jobs as jobs_module
 from linkedin_mcp_server.linkedin import navigation as navigation_module
 from linkedin_mcp_server.linkedin import person as person_module
+from linkedin_mcp_server.linkedin import post_management as post_management_module
+from linkedin_mcp_server.linkedin import post_writer as post_writer_module
 from linkedin_mcp_server.linkedin import session as session_module
 from linkedin_mcp_server.linkedin import LinkedInExtractor
 from linkedin_mcp_server.linkedin.fields import COMPANY_SECTIONS, PERSON_SECTIONS
@@ -71,6 +73,7 @@ _COMMON_ALLOWED = {
     "locator.create",
     "locator.derive",
     "locator.is_visible",
+    "locator.get_attribute",
     "locator.scroll_into_view",
     "locator.wait_for",
     "mouse.move",
@@ -166,8 +169,9 @@ async def boundaries(
     async def scroll_body(*args: Any, **kwargs: Any) -> None:
         values = bind_effective(real_scroll_body, *args, **kwargs)
         values.pop("page")
-        recorder.record("boundary.scroll_body", **values, actual_scrolls=2)
-        clock.advance(values["pause_time"] * 2)
+        actual_scrolls = min(2, values["max_scrolls"])
+        recorder.record("boundary.scroll_body", **values, actual_scrolls=actual_scrolls)
+        clock.advance(values["pause_time"] * actual_scrolls)
 
     async def scroll_sidebar(*args: Any, **kwargs: Any) -> bool:
         values = bind_effective(real_scroll_sidebar, *args, **kwargs)
@@ -300,6 +304,8 @@ async def _person_sections_scenario() -> dict[str, Any]:
         for section in PERSON_SECTIONS
     ]
     page.script("evaluate:root_content", *roots)
+    # skills wheel-loads (issue #590): a list that never grows stops after 3 tries
+    page.script("evaluate:wheel_load_text_length", 100, 100, 100, 100)
     _script_profile_target(page)
     page.declare_locator("main button", "show_more")
     page.declare_derived(
@@ -941,6 +947,15 @@ async def _single_capture_facade_scenario(method: str) -> dict[str, Any]:
             elif method == "search_posts":
                 arguments = {"keywords": "mathematics", "max_pages": 2}
                 result = await extractor.search_posts(**arguments)
+            elif method == "get_post":
+                arguments = {
+                    "post_url": "urn:li:activity:1234567890123",
+                    "max_scrolls": 4,
+                }
+                result = await extractor.get_post(**arguments)
+            elif method == "get_post_analytics":
+                arguments = {"post_url": "urn:li:activity:1234567890123"}
+                result = await extractor.get_post_analytics(**arguments)
             else:
                 raise AssertionError(method)
     page.assert_clean()
@@ -1040,6 +1055,118 @@ async def _get_my_profile_scenario() -> dict[str, Any]:
     )
 
 
+async def _my_posts_scenario() -> dict[str, Any]:
+    recorder = TraceRecorder("get_my_posts__baseline", _COMMON_ALLOWED)
+    clock = FakeClock(recorder)
+    page = _page(recorder)
+    page.goto_landings.append("https://www.linkedin.com/in/ada-lovelace/")
+    page.script(
+        "evaluate:root_content", _root("Own profile"), _root("Published post content")
+    )
+    _script_profile_target(page, profile_urn="ACoAA-self")
+    extractor = _extractor(page)
+    arguments = {"max_scrolls": 4}
+    async with boundaries(recorder, clock):
+        with recorder.context("get_my_posts"):
+            result = await extractor.get_my_posts(**arguments)
+    page.assert_clean()
+    return recorder.trace({"method": "get_my_posts", "arguments": arguments}, result)
+
+
+async def _scheduled_posts_scenario(*, operator_dialog: bool = False) -> dict[str, Any]:
+    name = (
+        "get_scheduled_posts__operator_dialog"
+        if operator_dialog
+        else "get_scheduled_posts__baseline"
+    )
+    recorder = TraceRecorder(name, _COMMON_ALLOWED)
+    clock = FakeClock(recorder)
+    page = _page(recorder, url="https://www.linkedin.com/feed/")
+    preflight = (
+        {"ok": False, "reason": "existing_dialog"} if operator_dialog else {"ok": True}
+    )
+    page.script("evaluate:post_schedule_preflight", preflight)
+    if not operator_dialog:
+        page.declare_locator("html", "document_language")
+        page.script("document_language.get_attribute", "en-US")
+        page.declare_locator(
+            'dialog[open]:visible, [role="dialog"]:visible', "schedule_dialog"
+        )
+        page.script("schedule_dialog.wait_for", None)
+        loaded = {
+            "ok": True,
+            "ready": True,
+            "empty": False,
+            "entries": 1,
+            "expected": 1,
+            "at_end": True,
+            "text": "Scheduled (1)\nPosting Monday at 9:15 AM\nSynthetic scheduled post.",
+        }
+        page.script(
+            "evaluate:post_schedule_ui",
+            {"ok": True},
+            {"ok": True},
+            {"ok": True},
+            loaded,
+            loaded,
+            loaded,
+        )
+        page.script("evaluate:post_schedule_cleanup", True)
+    extractor = _extractor(page)
+    arguments = {"max_scrolls": 3}
+    with patch.object(
+        post_management_module.secrets,
+        "token_urlsafe",
+        return_value="synthetic-schedule-read",
+    ):
+        async with boundaries(recorder, clock):
+            with recorder.context("get_scheduled_posts", "scheduled_posts"):
+                try:
+                    result = await extractor.get_scheduled_posts(**arguments)
+                except ValueError as exc:
+                    if not operator_dialog:
+                        raise
+                    result = {"raised": type(exc).__name__, "message": str(exc)}
+    page.assert_clean()
+    return recorder.trace(
+        {"method": "get_scheduled_posts", "arguments": arguments}, result
+    )
+
+
+async def _post_preview_scenario(
+    *, unconfirmed_publish: bool = False
+) -> dict[str, Any]:
+    method = "publish_post" if unconfirmed_publish else "prepare_post"
+    recorder = TraceRecorder(f"{method}__preview_only", _COMMON_ALLOWED)
+    clock = FakeClock(recorder)
+    page = _page(recorder, url="https://www.linkedin.com/feed/")
+    page.goto_landings.append("https://www.linkedin.com/in/ada-lovelace/")
+    page.script("evaluate:post_existing_work", {"blocked": False})
+    page.script("evaluate:root_content", _root("Own profile"))
+    _script_profile_target(page, profile_urn="ACoAA-self")
+    extractor = _extractor(page)
+    text = "Synthetic post preview.\n\nSecond paragraph."
+    arguments: dict[str, Any] = {"text": text}
+    with patch.object(
+        post_writer_module.secrets,
+        "token_urlsafe",
+        return_value="synthetic-post-preview",
+    ):
+        async with boundaries(recorder, clock):
+            with recorder.context("prepare_post", "main_profile"):
+                result = await extractor.prepare_post(text)
+            if unconfirmed_publish:
+                arguments = {
+                    "draft_id": result["draft_id"],
+                    "approved_text": text,
+                    "confirmed": False,
+                }
+                with recorder.context("publish_post"):
+                    result = await extractor.publish_post(**arguments)
+    page.assert_clean()
+    return recorder.trace({"method": method, "arguments": arguments}, result)
+
+
 async def _connect_scenario() -> dict[str, Any]:
     name = "connect_with_person__self_profile"
     recorder = TraceRecorder(name, _COMMON_ALLOWED)
@@ -1087,6 +1214,10 @@ async def _sidebar_scenario() -> dict[str, Any]:
     )
 
 
+# What the page reports for its zone: the zone message times are rendered in.
+PAGE_TIME_ZONE = {"id": "Europe/Berlin", "offsetMinutes": 60}
+
+
 async def _conversation_scenario(method: str) -> dict[str, Any]:
     name = f"{method}__baseline"
     recorder = TraceRecorder(name, _COMMON_ALLOWED)
@@ -1101,6 +1232,7 @@ async def _conversation_scenario(method: str) -> dict[str, Any]:
             "wait_for_selector:conversation_rows",
             PlaywrightTimeoutError("no scripted rows"),
         )
+    page.script("evaluate:page_time_zone", PAGE_TIME_ZONE)
     extractor = _extractor(page)
     async with boundaries(recorder, clock):
         with recorder.context(method, "conversation"):
@@ -1215,6 +1347,7 @@ async def _conversation_row_resolution_scenario() -> dict[str, Any]:
     page.script("evaluate:root_content", _root("Conversation content"))
     page.script("wait_for_selector:conversation_rows", None)
     page.script("evaluate:conversation_thread_refs", ROW_CLICK_STOPPED_OUTCOME)
+    page.script("evaluate:page_time_zone", PAGE_TIME_ZONE)
     extractor = _extractor(page)
     async with boundaries(recorder, clock):
         with recorder.context("get_inbox", "conversation"):
@@ -1260,6 +1393,12 @@ async def _facade_contract_trace() -> dict[str, Any]:
 
 
 TOOL_FACADE_METHODS = {
+    "get_post",
+    "get_my_posts",
+    "get_post_analytics",
+    "get_scheduled_posts",
+    "prepare_post",
+    "publish_post",
     "connect_with_person",
     "dismiss_job",
     "extract_feed",
@@ -1365,6 +1504,19 @@ async def build_policy_traces() -> dict[str, dict[str, Any]]:
             "search_companies"
         ),
         "search-posts.json": await _single_capture_facade_scenario("search_posts"),
+        "get-post.json": await _single_capture_facade_scenario("get_post"),
+        "post-analytics.json": await _single_capture_facade_scenario(
+            "get_post_analytics"
+        ),
+        "my-posts.json": await _my_posts_scenario(),
+        "scheduled-posts.json": await _scheduled_posts_scenario(),
+        "scheduled-posts-operator-dialog.json": await _scheduled_posts_scenario(
+            operator_dialog=True
+        ),
+        "post-preview.json": await _post_preview_scenario(),
+        "post-publish-unconfirmed.json": await _post_preview_scenario(
+            unconfirmed_publish=True
+        ),
         "inbox.json": await _conversation_scenario("get_inbox"),
         "conversation.json": await _conversation_scenario("get_conversation"),
         "search-conversations.json": await _conversation_scenario(

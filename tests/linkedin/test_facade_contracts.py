@@ -7,6 +7,7 @@ from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import inspect
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -45,6 +46,12 @@ from .support.policy_trace import ScriptedPage, TraceRecorder
 
 
 TOOL_DELEGATES = {
+    "get_post": "get_post",
+    "get_my_posts": "get_my_posts",
+    "get_post_analytics": "get_post_analytics",
+    "get_scheduled_posts": "get_scheduled_posts",
+    "prepare_post": "prepare_post",
+    "publish_post": "publish_post",
     "connect_with_person": "connect_with_person",
     "get_company_employees": "get_company_employees",
     "get_company_posts": "extract_page",
@@ -96,6 +103,9 @@ async def test_constructor_export_and_dependency_use_the_same_facade(monkeypatch
     constructed = await dependencies.get_ready_extractor(None, tool_name="policy-test")
 
     expected_state = {
+        "_post_reader",
+        "_post_management",
+        "_post_writer",
         "_capture",
         "_company",
         "_connection",
@@ -323,6 +333,51 @@ async def test_facade_search_posts_forwards_its_content_type_filter(mock_page):
         await extractor.search_posts("unity", content_type="articles")
 
 
+@pytest.mark.parametrize("sort_by", ["date", "relevance"])
+async def test_facade_search_posts_keeps_existing_positions_and_forwards_sort(
+    mock_page, sort_by
+):
+    extractor = LinkedInExtractor(cast(Page, mock_page))
+
+    async def read(url, **kwargs):
+        mock_page.url = url
+        return ExtractedSection(text="post", references=[], error=None)
+
+    with patch.object(SectionCapture, "capture", side_effect=read) as capture:
+        result = await extractor.search_posts(
+            "SRE", "past-week", 2, "documents", sort_by
+        )
+
+    query = parse_qs(urlparse(result["url"]).query)
+    token = "relevance" if sort_by == "relevance" else "date_posted"
+    assert query["sortBy"] == [f'["{token}"]']
+    assert query["datePosted"] == ['["past-week"]']
+    assert query["contentType"] == ['["documents"]']
+    assert capture.call_args.kwargs["plan"].max_scrolls == 10
+    assert "section_errors" not in result
+
+
+async def test_facade_search_posts_legacy_positional_call_keeps_default_order(
+    mock_page,
+):
+    extractor = LinkedInExtractor(cast(Page, mock_page))
+    with patch.object(
+        SectionCapture,
+        "capture",
+        new_callable=AsyncMock,
+        return_value=ExtractedSection(text="post", references=[], error=None),
+    ):
+        result = await extractor.search_posts("SRE", "past-week", 2, "documents")
+
+    assert parse_qs(urlparse(result["url"]).query) == {
+        "keywords": ["SRE"],
+        "origin": ["FACETED_SEARCH"],
+        "datePosted": ['["past-week"]'],
+        "contentType": ['["documents"]'],
+    }
+    assert "section_errors" not in result
+
+
 async def test_facade_search_jobs_forwards_every_filter_in_order(mock_page):
     # Several filters have the same type, so a positional swap is valid Python
     # and changes the query silently. That exact mutation survived the full
@@ -347,6 +402,7 @@ async def test_facade_search_jobs_forwards_every_filter_in_order(mock_page):
             True,
             "recent",
             17.5,
+            25,
         )
 
     assert result is expected
@@ -361,6 +417,7 @@ async def test_facade_search_jobs_forwards_every_filter_in_order(mock_page):
         True,
         "recent",
         17.5,
+        25,
     )
 
 
@@ -441,7 +498,7 @@ async def test_facade_search_conversations_forwards_its_row_cap(mock_page):
     ):
         await extractor.search_conversations("engine", limit=7)
 
-    refs.assert_awaited_once_with(limit=7, context="search_results")
+    refs.assert_awaited_once_with(limit=7, context="search_results", rows_attached=True)
 
 
 async def test_facade_read_person_keeps_refusing_the_self_alias_by_default(mock_page):
